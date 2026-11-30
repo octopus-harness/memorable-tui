@@ -48,23 +48,58 @@ A fast, keyboard-driven terminal user interface (TUI) for [Memorable](https://gi
   - `c` / `Y`: Copy full markdown body to system clipboard.
   - `y`: Yank active checklist item text or memory title to clipboard.
 
-## Installation & Running
+## Installation on macOS
+
+### Quick Install (One-Liner)
+
+Download the pre-built Apple Silicon / arm64 release binary directly from GitHub releases into `~/.local/bin/memorable-tui` and make it executable:
 
 ```bash
-# Build binary
-cargo build --release
+mkdir -p ~/.local/bin && \
+curl -fsSL https://github.com/octopus-harness/memorable-tui/releases/download/v1.0.1/memorable-tui -o ~/.local/bin/memorable-tui && \
+chmod +x ~/.local/bin/memorable-tui
+```
 
+### PATH Setup
+
+Ensure `~/.local/bin` is in your `$PATH`. If it isn't already, add it to your shell configuration (e.g., `~/.zshrc` or `~/.bashrc`):
+
+```bash
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+### macOS Gatekeeper Note
+
+If macOS blocks execution of the unnotarized binary, clear the quarantine attribute:
+
+```bash
+xattr -d com.apple.quarantine ~/.local/bin/memorable-tui
+```
+
+### Building from Source
+
+Alternatively, you can build from source using Cargo:
+
+```bash
+cargo build --release
+```
+
+The compiled binary will be placed at `target/release/memorable-tui`.
+
+## Usage & Running
+
+```bash
 # Run against default host (http://localhost:3000 if MEMORABLE_REMOTE_URL is not set)
-cargo run
+memorable-tui
 
 # Specify explicit host URL
-cargo run -- --url http://localhost:3000
+memorable-tui --url http://localhost:3000
 
 # Target local instance explicitly even if MEMORABLE_REMOTE_URL is set
-cargo run -- --local
+memorable-tui --local
 
 # Allow in-app Host Switcher when MEMORABLE_REMOTE_URL is set
-cargo run -- --allow-switch
+memorable-tui --allow-switch
 ```
 
 ## Keyboard Shortcuts

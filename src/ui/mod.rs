@@ -65,7 +65,7 @@ fn render_header(f: &mut Frame, app: &App, area: Rect) {
         Span::styled(
             " 🧠 MEMORABLE ",
             Style::default()
-                .fg(Color::Black)
+                .fg(Color::White)
                 .bg(COLOR_VIOLET)
                 .add_modifier(Modifier::BOLD),
         ),

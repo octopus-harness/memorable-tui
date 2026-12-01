@@ -13,14 +13,20 @@ use ratatui::{
 
 use crate::app::{App, Pane};
 
-pub const COLOR_VIOLET: Color = Color::Rgb(139, 92, 246);
-pub const COLOR_EMERALD: Color = Color::Rgb(34, 197, 94);
-pub const COLOR_AMBER: Color = Color::Rgb(245, 158, 11);
-pub const COLOR_SLATE: Color = Color::Rgb(148, 163, 184);
-pub const COLOR_BORDER: Color = Color::Rgb(71, 85, 105);
+pub const COLOR_BG: Color = Color::Rgb(0x1a, 0x1b, 0x26);
+pub const COLOR_BG_DARK: Color = Color::Rgb(0x16, 0x16, 0x1e);
+pub const COLOR_ACCENT: Color = Color::Rgb(0x7a, 0xa2, 0xf7);
+pub const COLOR_FG: Color = Color::Rgb(0xc0, 0xca, 0xf5);
+pub const COLOR_MUTED: Color = Color::Rgb(0x56, 0x5f, 0x89);
+pub const COLOR_VIOLET: Color = Color::Rgb(0xbb, 0x9a, 0xf7);
+pub const COLOR_EMERALD: Color = Color::Rgb(0x9e, 0xce, 0x6a);
+pub const COLOR_AMBER: Color = Color::Rgb(0xe0, 0xaf, 0x68);
+pub const COLOR_SLATE: Color = Color::Rgb(0x56, 0x5f, 0x89);
+pub const COLOR_BORDER: Color = Color::Rgb(0x56, 0x5f, 0x89);
 
 pub fn render(f: &mut Frame, app: &App) {
     let area = f.area();
+    f.render_widget(Block::default().style(Style::default().bg(COLOR_BG).fg(COLOR_FG)), area);
 
     let chunks = Layout::default()
         .direction(Direction::Vertical)
@@ -63,10 +69,10 @@ fn render_header(f: &mut Frame, app: &App, area: Rect) {
 
     let mut spans = vec![
         Span::styled(
-            " 🧠 MEMORABLE ",
+            " \u{f035b} MEMORABLE ",
             Style::default()
-                .fg(Color::White)
-                .bg(COLOR_VIOLET)
+                .fg(COLOR_BG_DARK)
+                .bg(COLOR_ACCENT)
                 .add_modifier(Modifier::BOLD),
         ),
         Span::raw(" "),

@@ -8,7 +8,11 @@ use ratatui::{
 
 use crate::app::{App, DeleteTarget, Modal};
 use crate::format::format_bytes;
-use crate::ui::{COLOR_AMBER, COLOR_BORDER, COLOR_EMERALD, COLOR_SLATE, COLOR_VIOLET};
+use crate::text_input::{InputMode, TextInput};
+use crate::ui::{
+    COLOR_ACCENT, COLOR_AMBER, COLOR_BG_DARK, COLOR_BORDER, COLOR_EMERALD, COLOR_FG, COLOR_SLATE,
+    COLOR_VIOLET,
+};
 
 pub fn render(f: &mut Frame, app: &App) {
     let modal = match &app.modal {
@@ -45,8 +49,8 @@ pub fn render(f: &mut Frame, app: &App) {
             f,
             app,
             *cursor,
-            upload_input.as_deref(),
-            dest_input.as_deref(),
+            upload_input.as_ref(),
+            dest_input.as_ref(),
         ),
         Modal::Help => render_help(f, app.config.allow_host_switcher),
     }
@@ -72,11 +76,50 @@ fn centered_rect(percent_x: u16, percent_y: u16, r: Rect) -> Rect {
         .split(popup_layout[1])[1]
 }
 
+fn render_text_input_spans(input: &TextInput, focused: bool) -> Vec<Span<'static>> {
+    let chars: Vec<char> = input.value.chars().collect();
+    let cursor = input.cursor.min(chars.len());
+    let before: String = chars[..cursor].iter().collect();
+    let mut spans = Vec::new();
+    if !before.is_empty() {
+        spans.push(Span::styled(before, Style::default().fg(COLOR_FG)));
+    }
+    if focused {
+        let cursor_bg = match input.mode {
+            InputMode::Insert => COLOR_ACCENT,
+            InputMode::Normal => COLOR_FG,
+        };
+        if cursor < chars.len() {
+            let cur_char = chars[cursor].to_string();
+            let after: String = chars[cursor + 1..].iter().collect();
+            spans.push(Span::styled(
+                cur_char,
+                Style::default()
+                    .fg(COLOR_BG_DARK)
+                    .bg(cursor_bg)
+                    .add_modifier(Modifier::BOLD),
+            ));
+            if !after.is_empty() {
+                spans.push(Span::styled(after, Style::default().fg(COLOR_FG)));
+            }
+        } else {
+            spans.push(Span::styled(
+                " ",
+                Style::default().fg(COLOR_BG_DARK).bg(cursor_bg),
+            ));
+        }
+    } else if cursor < chars.len() {
+        let rest: String = chars[cursor..].iter().collect();
+        spans.push(Span::styled(rest, Style::default().fg(COLOR_FG)));
+    }
+    spans
+}
+
 fn render_host_switcher(
     f: &mut Frame,
     app: &App,
     cursor: usize,
-    custom_input: &str,
+    custom_input: &TextInput,
     entering_custom: bool,
 ) {
     let area = centered_rect(60, 45, f.area());
@@ -123,11 +166,6 @@ fn render_host_switcher(
     let custom_idx = app.preset_hosts.len();
     let is_selected = cursor == custom_idx;
     let marker = if is_selected { "▶ " } else { "  " };
-    let prompt = if entering_custom {
-        format!("Custom: {}█", custom_input)
-    } else {
-        format!("Enter Custom URL... (current: {})", custom_input)
-    };
 
     let style = if is_selected {
         Style::default()
@@ -137,10 +175,18 @@ fn render_host_switcher(
         Style::default().fg(COLOR_SLATE)
     };
 
-    items.push(ListItem::new(Line::from(vec![
-        Span::styled(marker, style),
-        Span::styled(prompt, style),
-    ])));
+    let mut custom_spans = vec![Span::styled(marker, style)];
+    if entering_custom {
+        custom_spans.push(Span::styled("Custom URL: ", style));
+        custom_spans.extend(render_text_input_spans(custom_input, true));
+    } else {
+        custom_spans.push(Span::styled(
+            "Custom URL... (press Enter to type)",
+            style,
+        ));
+    }
+
+    items.push(ListItem::new(Line::from(custom_spans)));
 
     let layout = Layout::default()
         .direction(Direction::Vertical)
@@ -162,15 +208,16 @@ fn render_host_switcher(
     f.render_widget(footer, layout[1]);
 }
 
-fn render_search(f: &mut Frame, input: &str) {
+fn render_search(f: &mut Frame, input: &TextInput) {
     let area = centered_rect(60, 20, f.area());
     f.render_widget(Clear, area);
 
     let block = Block::default()
         .title(" Search & Filter Memories (Vector Auto Mode) ")
         .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(COLOR_VIOLET));
+        .border_type(BorderType::Thick)
+        .border_style(Style::default().fg(COLOR_ACCENT))
+        .style(Style::default().bg(COLOR_BG_DARK).fg(COLOR_FG));
 
     let inner = block.inner(area);
     f.render_widget(block, area);
@@ -190,20 +237,12 @@ fn render_search(f: &mut Frame, input: &str) {
     )));
     f.render_widget(label, layout[0]);
 
-    let input_para = Paragraph::new(Line::from(vec![
-        Span::styled(" / ", Style::default().fg(COLOR_VIOLET)),
-        Span::styled(
-            input,
-            Style::default()
-                .fg(Color::White)
-                .add_modifier(Modifier::BOLD),
-        ),
-        Span::styled("█", Style::default().fg(COLOR_EMERALD)),
-    ]))
-    .block(
+    let mut search_spans = vec![Span::styled(" / ", Style::default().fg(COLOR_ACCENT))];
+    search_spans.extend(render_text_input_spans(input, true));
+    let input_para = Paragraph::new(Line::from(search_spans)).block(
         Block::default()
             .borders(Borders::ALL)
-            .border_style(Style::default().fg(COLOR_BORDER)),
+            .border_style(Style::default().fg(COLOR_ACCENT)),
     );
     f.render_widget(input_para, layout[1]);
 
@@ -216,8 +255,8 @@ fn render_search(f: &mut Frame, input: &str) {
 
 fn render_quick_append(
     f: &mut Frame,
-    content: &str,
-    section: &str,
+    content: &TextInput,
+    section: &TextInput,
     as_task: bool,
     focus: usize,
 ) {
@@ -227,8 +266,9 @@ fn render_quick_append(
     let block = Block::default()
         .title(" Quick Append to Memory ('a') ")
         .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(COLOR_VIOLET));
+        .border_type(BorderType::Thick)
+        .border_style(Style::default().fg(COLOR_ACCENT))
+        .style(Style::default().bg(COLOR_BG_DARK).fg(COLOR_FG));
 
     let inner = block.inner(area);
     f.render_widget(block, area);
@@ -244,7 +284,7 @@ fn render_quick_append(
         .split(inner);
 
     let content_border = if focus == 0 {
-        COLOR_VIOLET
+        COLOR_ACCENT
     } else {
         COLOR_BORDER
     };
@@ -253,15 +293,11 @@ fn render_quick_append(
         .borders(Borders::ALL)
         .border_style(Style::default().fg(content_border));
 
-    let cursor = if focus == 0 { "█" } else { "" };
-    let content_line = Line::from(vec![
-        Span::styled(content, Style::default().fg(Color::White)),
-        Span::styled(cursor, Style::default().fg(COLOR_EMERALD)),
-    ]);
+    let content_line = Line::from(render_text_input_spans(content, focus == 0));
     f.render_widget(Paragraph::new(content_line).block(content_block), layout[0]);
 
     let section_border = if focus == 1 {
-        COLOR_VIOLET
+        COLOR_ACCENT
     } else {
         COLOR_BORDER
     };
@@ -270,11 +306,7 @@ fn render_quick_append(
         .borders(Borders::ALL)
         .border_style(Style::default().fg(section_border));
 
-    let cursor = if focus == 1 { "█" } else { "" };
-    let sec_line = Line::from(vec![
-        Span::styled(section, Style::default().fg(Color::White)),
-        Span::styled(cursor, Style::default().fg(COLOR_EMERALD)),
-    ]);
+    let sec_line = Line::from(render_text_input_spans(section, focus == 1));
     f.render_widget(Paragraph::new(sec_line).block(section_block), layout[1]);
 
     let task_check = if as_task { "[x]" } else { "[ ]" };
@@ -311,8 +343,8 @@ fn render_quick_append(
 fn render_memory_form(
     f: &mut Frame,
     is_edit: bool,
-    title: &str,
-    body: &str,
+    title: &TextInput,
+    body: &TextInput,
     pinned: bool,
     focus: usize,
 ) {
@@ -328,8 +360,9 @@ fn render_memory_form(
     let block = Block::default()
         .title(modal_title)
         .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(COLOR_VIOLET));
+        .border_type(BorderType::Thick)
+        .border_style(Style::default().fg(COLOR_ACCENT))
+        .style(Style::default().bg(COLOR_BG_DARK).fg(COLOR_FG));
 
     let inner = block.inner(area);
     f.render_widget(block, area);
@@ -345,16 +378,11 @@ fn render_memory_form(
         .split(inner);
 
     let title_border = if focus == 0 {
-        COLOR_VIOLET
+        COLOR_ACCENT
     } else {
         COLOR_BORDER
     };
-    let title_cursor = if focus == 0 { "█" } else { "" };
-    let title_para = Paragraph::new(Line::from(vec![
-        Span::styled(title, Style::default().fg(Color::White)),
-        Span::styled(title_cursor, Style::default().fg(COLOR_EMERALD)),
-    ]))
-    .block(
+    let title_para = Paragraph::new(Line::from(render_text_input_spans(title, focus == 0))).block(
         Block::default()
             .title(" Memory Title (Required) ")
             .borders(Borders::ALL)
@@ -363,16 +391,11 @@ fn render_memory_form(
     f.render_widget(title_para, layout[0]);
 
     let body_border = if focus == 1 {
-        COLOR_VIOLET
+        COLOR_ACCENT
     } else {
         COLOR_BORDER
     };
-    let body_cursor = if focus == 1 { "█" } else { "" };
-    let body_para = Paragraph::new(Line::from(vec![
-        Span::styled(body, Style::default().fg(Color::White)),
-        Span::styled(body_cursor, Style::default().fg(COLOR_EMERALD)),
-    ]))
-    .block(
+    let body_para = Paragraph::new(Line::from(render_text_input_spans(body, focus == 1))).block(
         Block::default()
             .title(" Markdown Body ")
             .borders(Borders::ALL)
@@ -463,8 +486,8 @@ fn render_attachments(
     f: &mut Frame,
     app: &App,
     cursor: usize,
-    upload_input: Option<&str>,
-    dest_input: Option<&str>,
+    upload_input: Option<&TextInput>,
+    dest_input: Option<&TextInput>,
 ) {
     let area = centered_rect(70, 50, f.area());
     f.render_widget(Clear, area);
@@ -478,8 +501,9 @@ fn render_attachments(
     let block = Block::default()
         .title(format!(" Context Attachments: {} ", mem_title))
         .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
-        .border_style(Style::default().fg(COLOR_VIOLET));
+        .border_type(BorderType::Thick)
+        .border_style(Style::default().fg(COLOR_ACCENT))
+        .style(Style::default().bg(COLOR_BG_DARK).fg(COLOR_FG));
 
     let inner = block.inner(area);
     f.render_widget(block, area);
@@ -491,11 +515,7 @@ fn render_attachments(
             .borders(Borders::ALL)
             .border_style(Style::default().fg(COLOR_EMERALD));
 
-        let p = Paragraph::new(Line::from(vec![
-            Span::styled(inp, Style::default().fg(Color::White)),
-            Span::styled("█", Style::default().fg(COLOR_EMERALD)),
-        ]))
-        .block(upload_block);
+        let p = Paragraph::new(Line::from(render_text_input_spans(inp, true))).block(upload_block);
 
         f.render_widget(p, input_area);
         return;
@@ -508,11 +528,7 @@ fn render_attachments(
             .borders(Borders::ALL)
             .border_style(Style::default().fg(COLOR_EMERALD));
 
-        let p = Paragraph::new(Line::from(vec![
-            Span::styled(inp, Style::default().fg(Color::White)),
-            Span::styled("█", Style::default().fg(COLOR_EMERALD)),
-        ]))
-        .block(save_block);
+        let p = Paragraph::new(Line::from(render_text_input_spans(inp, true))).block(save_block);
 
         f.render_widget(p, input_area);
         return;

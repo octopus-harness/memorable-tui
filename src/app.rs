@@ -14,6 +14,7 @@ use crate::config::{get_preset_hosts, Config};
 use crate::models::{
     Memory, MemoryDetail, MemoryInput, NeighborResult, Scope, Stats,
 };
+use crate::text_input::TextInput;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Pane {
@@ -82,22 +83,22 @@ pub enum DeleteTarget {
 pub enum Modal {
     HostSwitcher {
         cursor: usize,
-        custom_input: String,
+        custom_input: TextInput,
         entering_custom: bool,
     },
     Search {
-        input: String,
+        input: TextInput,
     },
     QuickAppendMemory {
-        content_input: String,
-        section_input: String,
+        content_input: TextInput,
+        section_input: TextInput,
         as_task: bool,
         focus_field: usize, // 0: content, 1: section, 2: as_task
     },
     MemoryForm {
         id: Option<i64>,
-        title_input: String,
-        body_input: String,
+        title_input: TextInput,
+        body_input: TextInput,
         pinned: bool,
         focus_field: usize, // 0: title, 1: body, 2: pinned
     },
@@ -106,8 +107,8 @@ pub enum Modal {
     },
     Attachments {
         cursor: usize,
-        upload_input: Option<String>,
-        dest_input: Option<String>,
+        upload_input: Option<TextInput>,
+        dest_input: Option<TextInput>,
     },
     Help,
 }
@@ -422,14 +423,14 @@ impl App {
             }
             KeyCode::Char('/') => {
                 self.modal = Some(Modal::Search {
-                    input: self.search_query.clone().unwrap_or_default(),
+                    input: TextInput::new(self.search_query.clone().unwrap_or_default()),
                 });
             }
             KeyCode::Char('H') | KeyCode::Char('u') => {
                 if self.config.allow_host_switcher {
                     self.modal = Some(Modal::HostSwitcher {
                         cursor: 0,
-                        custom_input: String::new(),
+                        custom_input: TextInput::new(""),
                         entering_custom: false,
                     });
                 } else {
@@ -442,8 +443,8 @@ impl App {
             KeyCode::Char('a') => {
                 if self.current_memory.is_some() {
                     self.modal = Some(Modal::QuickAppendMemory {
-                        content_input: String::new(),
-                        section_input: String::new(),
+                        content_input: TextInput::new(""),
+                        section_input: TextInput::new(""),
                         as_task: false,
                         focus_field: 0,
                     });
@@ -454,8 +455,8 @@ impl App {
             KeyCode::Char('n') => {
                 self.modal = Some(Modal::MemoryForm {
                     id: None,
-                    title_input: String::new(),
-                    body_input: String::new(),
+                    title_input: TextInput::new(""),
+                    body_input: TextInput::new(""),
                     pinned: false,
                     focus_field: 0,
                 });
@@ -464,8 +465,8 @@ impl App {
                 if let Some(mem) = &self.current_memory {
                     self.modal = Some(Modal::MemoryForm {
                         id: Some(mem.id),
-                        title_input: mem.title.clone(),
-                        body_input: mem.body.clone(),
+                        title_input: TextInput::new(mem.title.clone()),
+                        body_input: TextInput::new(mem.body.clone()),
                         pinned: mem.pinned,
                         focus_field: 0,
                     });
@@ -888,36 +889,45 @@ impl App {
                     self.modal = None;
                 }
             }
-            Modal::Search { mut input } => match key {
-                KeyCode::Esc => {
-                    self.modal = None;
+            Modal::Search { mut input } => {
+                if input.handle_key(key) {
+                    self.modal = Some(Modal::Search { input });
+                    return;
                 }
-                KeyCode::Enter => {
-                    self.modal = None;
-                    if input.trim().is_empty() {
-                        self.search_query = None;
-                        self.set_status("Filter cleared", false);
-                    } else {
-                        self.search_query = Some(input.trim().to_string());
-                        self.set_status(format!("Searching: \"{}\"", input.trim()), false);
+                match key {
+                    KeyCode::Esc => {
+                        self.modal = None;
                     }
-                    self.load_memories();
+                    KeyCode::Enter => {
+                        self.modal = None;
+                        let query = input.as_str().trim().to_string();
+                        if query.is_empty() {
+                            self.search_query = None;
+                            self.set_status("Filter cleared", false);
+                        } else {
+                            self.search_query = Some(query.clone());
+                            self.set_status(format!("Searching: \"{}\"", query), false);
+                        }
+                        self.load_memories();
+                    }
+                    _ => {
+                        self.modal = Some(Modal::Search { input });
+                    }
                 }
-                KeyCode::Backspace => {
-                    input.pop();
-                    self.modal = Some(Modal::Search { input });
-                }
-                KeyCode::Char(c) => {
-                    input.push(c);
-                    self.modal = Some(Modal::Search { input });
-                }
-                _ => {}
-            },
+            }
             Modal::HostSwitcher {
                 mut cursor,
                 mut custom_input,
                 mut entering_custom,
             } => {
+                if entering_custom && custom_input.handle_key(key) {
+                    self.modal = Some(Modal::HostSwitcher {
+                        cursor,
+                        custom_input,
+                        entering_custom,
+                    });
+                    return;
+                }
                 let total_options = self.preset_hosts.len() + 1; // presets + custom entry
                 match key {
                     KeyCode::Esc => {
@@ -949,8 +959,8 @@ impl App {
                             self.modal = None;
                             self.switch_host(&selected);
                         } else if entering_custom {
-                            if !custom_input.trim().is_empty() {
-                                let selected = custom_input.trim().to_string();
+                            if !custom_input.as_str().trim().is_empty() {
+                                let selected = custom_input.as_str().trim().to_string();
                                 self.modal = None;
                                 self.switch_host(&selected);
                             }
@@ -963,23 +973,13 @@ impl App {
                             });
                         }
                     }
-                    KeyCode::Backspace if entering_custom => {
-                        custom_input.pop();
+                    _ => {
                         self.modal = Some(Modal::HostSwitcher {
                             cursor,
                             custom_input,
                             entering_custom,
                         });
                     }
-                    KeyCode::Char(c) if entering_custom => {
-                        custom_input.push(c);
-                        self.modal = Some(Modal::HostSwitcher {
-                            cursor,
-                            custom_input,
-                            entering_custom,
-                        });
-                    }
-                    _ => {}
                 }
             }
             Modal::QuickAppendMemory {
@@ -987,30 +987,84 @@ impl App {
                 mut section_input,
                 mut as_task,
                 mut focus_field,
-            } => match key {
-                KeyCode::Esc => {
-                    self.modal = None;
-                }
-                KeyCode::Tab => {
-                    focus_field = (focus_field + 1) % 3;
+            } => {
+                let consumed = match focus_field {
+                    0 => content_input.handle_key(key),
+                    1 => section_input.handle_key(key),
+                    _ => false,
+                };
+                if consumed {
                     self.modal = Some(Modal::QuickAppendMemory {
                         content_input,
                         section_input,
                         as_task,
                         focus_field,
                     });
+                    return;
                 }
-                KeyCode::BackTab => {
-                    focus_field = (focus_field + 2) % 3;
-                    self.modal = Some(Modal::QuickAppendMemory {
-                        content_input,
-                        section_input,
-                        as_task,
-                        focus_field,
-                    });
-                }
-                KeyCode::Enter => {
-                    if focus_field == 2 {
+                match key {
+                    KeyCode::Esc => {
+                        self.modal = None;
+                    }
+                    KeyCode::Tab => {
+                        focus_field = (focus_field + 1) % 3;
+                        self.modal = Some(Modal::QuickAppendMemory {
+                            content_input,
+                            section_input,
+                            as_task,
+                            focus_field,
+                        });
+                    }
+                    KeyCode::BackTab => {
+                        focus_field = (focus_field + 2) % 3;
+                        self.modal = Some(Modal::QuickAppendMemory {
+                            content_input,
+                            section_input,
+                            as_task,
+                            focus_field,
+                        });
+                    }
+                    KeyCode::Enter => {
+                        if focus_field == 2 {
+                            as_task = !as_task;
+                            self.modal = Some(Modal::QuickAppendMemory {
+                                content_input,
+                                section_input,
+                                as_task,
+                                focus_field,
+                            });
+                        } else if !content_input.as_str().trim().is_empty() {
+                            self.modal = None;
+                            if let Some(cur) = &self.current_memory {
+                                let sec_opt = if section_input.as_str().trim().is_empty() {
+                                    None
+                                } else {
+                                    Some(section_input.as_str().trim())
+                                };
+                                let updated_body = append_to_memory(
+                                    &cur.body,
+                                    content_input.as_str(),
+                                    sec_opt,
+                                    as_task,
+                                );
+                                let input = MemoryInput {
+                                    title: cur.title.clone(),
+                                    body: updated_body,
+                                    pinned: None,
+                                };
+                                match self.client.update_memory(cur.id, &input) {
+                                    Ok(_) => {
+                                        self.set_status("Content appended to memory", false);
+                                        self.load_memories();
+                                    }
+                                    Err(e) => {
+                                        self.set_status(format!("Append error: {}", e), true);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    KeyCode::Char(' ') if focus_field == 2 => {
                         as_task = !as_task;
                         self.modal = Some(Modal::QuickAppendMemory {
                             content_input,
@@ -1018,82 +1072,30 @@ impl App {
                             as_task,
                             focus_field,
                         });
-                    } else if !content_input.trim().is_empty() {
-                        self.modal = None;
-                        if let Some(cur) = &self.current_memory {
-                            let sec_opt = if section_input.trim().is_empty() {
-                                None
-                            } else {
-                                Some(section_input.trim())
-                            };
-                            let updated_body =
-                                append_to_memory(&cur.body, &content_input, sec_opt, as_task);
-                            let input = MemoryInput {
-                                title: cur.title.clone(),
-                                body: updated_body,
-                                pinned: None,
-                            };
-                            match self.client.update_memory(cur.id, &input) {
-                                Ok(_) => {
-                                    self.set_status("Content appended to memory", false);
-                                    self.load_memories();
-                                }
-                                Err(e) => {
-                                    self.set_status(format!("Append error: {}", e), true);
-                                }
-                            }
-                        }
+                    }
+                    _ => {
+                        self.modal = Some(Modal::QuickAppendMemory {
+                            content_input,
+                            section_input,
+                            as_task,
+                            focus_field,
+                        });
                     }
                 }
-                KeyCode::Char(' ') if focus_field == 2 => {
-                    as_task = !as_task;
-                    self.modal = Some(Modal::QuickAppendMemory {
-                        content_input,
-                        section_input,
-                        as_task,
-                        focus_field,
-                    });
-                }
-                KeyCode::Backspace => {
-                    if focus_field == 0 {
-                        content_input.pop();
-                    } else if focus_field == 1 {
-                        section_input.pop();
-                    }
-                    self.modal = Some(Modal::QuickAppendMemory {
-                        content_input,
-                        section_input,
-                        as_task,
-                        focus_field,
-                    });
-                }
-                KeyCode::Char(c) => {
-                    if focus_field == 0 {
-                        content_input.push(c);
-                    } else if focus_field == 1 {
-                        section_input.push(c);
-                    }
-                    self.modal = Some(Modal::QuickAppendMemory {
-                        content_input,
-                        section_input,
-                        as_task,
-                        focus_field,
-                    });
-                }
-                _ => {}
-            },
+            }
             Modal::MemoryForm {
                 id,
                 mut title_input,
                 mut body_input,
                 mut pinned,
                 mut focus_field,
-            } => match key {
-                KeyCode::Esc => {
-                    self.modal = None;
-                }
-                KeyCode::Tab => {
-                    focus_field = (focus_field + 1) % 3;
+            } => {
+                let consumed = match focus_field {
+                    0 => title_input.handle_key(key),
+                    1 => body_input.handle_key(key),
+                    _ => false,
+                };
+                if consumed {
                     self.modal = Some(Modal::MemoryForm {
                         id,
                         title_input,
@@ -1101,29 +1103,33 @@ impl App {
                         pinned,
                         focus_field,
                     });
+                    return;
                 }
-                KeyCode::BackTab => {
-                    focus_field = (focus_field + 2) % 3;
-                    self.modal = Some(Modal::MemoryForm {
-                        id,
-                        title_input,
-                        body_input,
-                        pinned,
-                        focus_field,
-                    });
-                }
-                KeyCode::Char(' ') if focus_field == 2 => {
-                    pinned = !pinned;
-                    self.modal = Some(Modal::MemoryForm {
-                        id,
-                        title_input,
-                        body_input,
-                        pinned,
-                        focus_field,
-                    });
-                }
-                KeyCode::Enter => {
-                    if focus_field == 2 {
+                match key {
+                    KeyCode::Esc => {
+                        self.modal = None;
+                    }
+                    KeyCode::Tab => {
+                        focus_field = (focus_field + 1) % 3;
+                        self.modal = Some(Modal::MemoryForm {
+                            id,
+                            title_input,
+                            body_input,
+                            pinned,
+                            focus_field,
+                        });
+                    }
+                    KeyCode::BackTab => {
+                        focus_field = (focus_field + 2) % 3;
+                        self.modal = Some(Modal::MemoryForm {
+                            id,
+                            title_input,
+                            body_input,
+                            pinned,
+                            focus_field,
+                        });
+                    }
+                    KeyCode::Char(' ') if focus_field == 2 => {
                         pinned = !pinned;
                         self.modal = Some(Modal::MemoryForm {
                             id,
@@ -1132,70 +1138,62 @@ impl App {
                             pinned,
                             focus_field,
                         });
-                    } else if !title_input.trim().is_empty() {
-                        self.modal = None;
-                        let input = MemoryInput {
-                            title: title_input.trim().to_string(),
-                            body: body_input,
-                            pinned: Some(pinned),
-                        };
+                    }
+                    KeyCode::Enter => {
+                        if focus_field == 2 {
+                            pinned = !pinned;
+                            self.modal = Some(Modal::MemoryForm {
+                                id,
+                                title_input,
+                                body_input,
+                                pinned,
+                                focus_field,
+                            });
+                        } else if !title_input.as_str().trim().is_empty() {
+                            self.modal = None;
+                            let input = MemoryInput {
+                                title: title_input.as_str().trim().to_string(),
+                                body: body_input.value,
+                                pinned: Some(pinned),
+                            };
 
-                        if let Some(mem_id) = id {
-                            match self.client.update_memory(mem_id, &input) {
-                                Ok(_) => {
-                                    self.set_status("Memory updated", false);
-                                    self.reload_all();
+                            if let Some(mem_id) = id {
+                                match self.client.update_memory(mem_id, &input) {
+                                    Ok(_) => {
+                                        self.set_status("Memory updated", false);
+                                        self.reload_all();
+                                    }
+                                    Err(e) => {
+                                        self.set_status(format!("Update error: {}", e), true);
+                                    }
                                 }
-                                Err(e) => {
-                                    self.set_status(format!("Update error: {}", e), true);
-                                }
-                            }
-                        } else {
-                            match self.client.create_memory(&input) {
-                                Ok(new_mem) => {
-                                    self.set_status(
-                                        format!("Created memory '{}'", new_mem.title),
-                                        false,
-                                    );
-                                    self.reload_all();
-                                }
-                                Err(e) => {
-                                    self.set_status(format!("Create error: {}", e), true);
+                            } else {
+                                match self.client.create_memory(&input) {
+                                    Ok(new_mem) => {
+                                        self.set_status(
+                                            format!("Created memory '{}'", new_mem.title),
+                                            false,
+                                        );
+                                        self.reload_all();
+                                    }
+                                    Err(e) => {
+                                        self.set_status(format!("Create error: {}", e), true);
+                                    }
                                 }
                             }
                         }
                     }
-                }
-                KeyCode::Backspace => {
-                    if focus_field == 0 {
-                        title_input.pop();
-                    } else if focus_field == 1 {
-                        body_input.pop();
+                    _ => {
+                        self.modal = Some(Modal::MemoryForm {
+                            id,
+                            title_input,
+                            body_input,
+                            pinned,
+                            focus_field,
+                        });
                     }
-                    self.modal = Some(Modal::MemoryForm {
-                        id,
-                        title_input,
-                        body_input,
-                        pinned,
-                        focus_field,
-                    });
                 }
-                KeyCode::Char(c) => {
-                    if focus_field == 0 {
-                        title_input.push(c);
-                    } else if focus_field == 1 {
-                        body_input.push(c);
-                    }
-                    self.modal = Some(Modal::MemoryForm {
-                        id,
-                        title_input,
-                        body_input,
-                        pinned,
-                        focus_field,
-                    });
-                }
-                _ => {}
-            },
+            }
             Modal::ConfirmDelete { target } => match key {
                 KeyCode::Char('y') | KeyCode::Char('Y') | KeyCode::Enter => {
                     self.modal = None;
@@ -1245,6 +1243,14 @@ impl App {
                     .unwrap_or_default();
 
                 if let Some(mut inp) = upload_input.clone() {
+                    if inp.handle_key(key) {
+                        self.modal = Some(Modal::Attachments {
+                            cursor,
+                            upload_input: Some(inp),
+                            dest_input: None,
+                        });
+                        return;
+                    }
                     match key {
                         KeyCode::Esc => {
                             self.modal = Some(Modal::Attachments {
@@ -1254,8 +1260,8 @@ impl App {
                             });
                         }
                         KeyCode::Enter => {
-                            if !inp.trim().is_empty() {
-                                let path = PathBuf::from(inp.trim());
+                            if !inp.as_str().trim().is_empty() {
+                                let path = PathBuf::from(inp.as_str().trim());
                                 if let Some(mem) = &self.current_memory {
                                     match self.client.upload_attachment(mem.id, &path) {
                                         Ok(_) => {
@@ -1274,28 +1280,26 @@ impl App {
                                 dest_input: None,
                             });
                         }
-                        KeyCode::Backspace => {
-                            inp.pop();
+                        _ => {
                             self.modal = Some(Modal::Attachments {
                                 cursor,
                                 upload_input: Some(inp),
                                 dest_input: None,
                             });
                         }
-                        KeyCode::Char(c) => {
-                            inp.push(c);
-                            self.modal = Some(Modal::Attachments {
-                                cursor,
-                                upload_input: Some(inp),
-                                dest_input: None,
-                            });
-                        }
-                        _ => {}
                     }
                     return;
                 }
 
                 if let Some(mut inp) = dest_input.clone() {
+                    if inp.handle_key(key) {
+                        self.modal = Some(Modal::Attachments {
+                            cursor,
+                            upload_input: None,
+                            dest_input: Some(inp),
+                        });
+                        return;
+                    }
                     match key {
                         KeyCode::Esc => {
                             self.modal = Some(Modal::Attachments {
@@ -1305,10 +1309,10 @@ impl App {
                             });
                         }
                         KeyCode::Enter => {
-                            if !inp.trim().is_empty() {
+                            if !inp.as_str().trim().is_empty() {
                                 if let Some(att) = attachments.get(cursor) {
                                     if let Some(url) = &att.url {
-                                        let path = PathBuf::from(inp.trim());
+                                        let path = PathBuf::from(inp.as_str().trim());
                                         match self.client.download_attachment(url, &path) {
                                             Ok(_) => {
                                                 self.set_status(
@@ -1332,23 +1336,13 @@ impl App {
                                 dest_input: None,
                             });
                         }
-                        KeyCode::Backspace => {
-                            inp.pop();
+                        _ => {
                             self.modal = Some(Modal::Attachments {
                                 cursor,
                                 upload_input: None,
                                 dest_input: Some(inp),
                             });
                         }
-                        KeyCode::Char(c) => {
-                            inp.push(c);
-                            self.modal = Some(Modal::Attachments {
-                                cursor,
-                                upload_input: None,
-                                dest_input: Some(inp),
-                            });
-                        }
-                        _ => {}
                     }
                     return;
                 }
@@ -1380,7 +1374,7 @@ impl App {
                     KeyCode::Char('u') => {
                         self.modal = Some(Modal::Attachments {
                             cursor,
-                            upload_input: Some(String::new()),
+                            upload_input: Some(TextInput::new("")),
                             dest_input: None,
                         });
                     }
@@ -1389,7 +1383,7 @@ impl App {
                             self.modal = Some(Modal::Attachments {
                                 cursor,
                                 upload_input: None,
-                                dest_input: Some(att.filename.clone()),
+                                dest_input: Some(TextInput::new(att.filename.clone())),
                             });
                         }
                     }

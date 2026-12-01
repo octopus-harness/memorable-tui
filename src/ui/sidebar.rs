@@ -104,9 +104,15 @@ pub fn render(f: &mut Frame, app: &App, area: Rect) {
         }
     }
 
+    let border_type = if is_focused {
+        BorderType::Thick
+    } else {
+        BorderType::Rounded
+    };
+
     let block = Block::default()
         .borders(Borders::ALL)
-        .border_type(BorderType::Rounded)
+        .border_type(border_type)
         .border_style(Style::default().fg(border_color))
         .title(Span::styled(" [1] Scopes & Pinned ", title_style));
 

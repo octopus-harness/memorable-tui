@@ -10,8 +10,8 @@ use crate::app::{App, DeleteTarget, Modal};
 use crate::format::format_bytes;
 use crate::text_input::{InputMode, TextInput};
 use crate::ui::{
-    COLOR_ACCENT, COLOR_AMBER, COLOR_BG_DARK, COLOR_BORDER, COLOR_EMERALD, COLOR_FG, COLOR_MUTED,
-    COLOR_SLATE, COLOR_VIOLET,
+    COLOR_ACCENT, COLOR_AMBER, COLOR_BG_DARK, COLOR_BORDER, COLOR_EMERALD, COLOR_FG, COLOR_SLATE,
+    COLOR_VIOLET,
 };
 
 pub fn render(f: &mut Frame, app: &App) {
@@ -108,14 +108,6 @@ fn render_text_input_spans(input: &TextInput, focused: bool) -> Vec<Span<'static
                 Style::default().fg(COLOR_BG_DARK).bg(cursor_bg),
             ));
         }
-        let mode_badge = match input.mode {
-            InputMode::Insert => " [INS]",
-            InputMode::Normal => " [NOR]",
-        };
-        spans.push(Span::styled(
-            mode_badge,
-            Style::default().fg(COLOR_MUTED),
-        ));
     } else if cursor < chars.len() {
         let rest: String = chars[cursor..].iter().collect();
         spans.push(Span::styled(rest, Style::default().fg(COLOR_FG)));

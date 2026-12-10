@@ -56,7 +56,7 @@ Download the pre-built Apple Silicon / arm64 release binary directly from GitHub
 
 ```bash
 mkdir -p ~/.local/bin && \
-curl -fsSL https://github.com/octopus-harness/memorable-tui/releases/download/v1.1.0/memorable-tui -o ~/.local/bin/memorable-tui && \
+curl -fsSL https://github.com/octopus-harness/memorable-tui/releases/download/v1.1.1/memorable-tui -o ~/.local/bin/memorable-tui && \
 chmod +x ~/.local/bin/memorable-tui
 ```
 
